@@ -17,6 +17,54 @@ import * as utils from '../lib/utils'
 
 const entities = new Entities()
 
+function parseSafeStringLiteral (str: string): string | null {
+  if (str.length < 2) return null
+  const firstChar = str[0]
+  const lastChar = str[str.length - 1]
+  if (firstChar !== lastChar) return null
+  if (firstChar !== '"' && firstChar !== "'" && firstChar !== '`') return null
+
+  let isEscaped = false
+  for (let i = 1; i < str.length - 1; i++) {
+    const char = str[i]
+    if (isEscaped) {
+      isEscaped = false
+    } else if (char === '\\') {
+      isEscaped = true
+    } else if (char === firstChar) {
+      return null
+    }
+  }
+  if (isEscaped) return null
+
+  const inner = str.substring(1, str.length - 1)
+  return inner.replace(/\\(.)/g, (match, p1) => {
+    if (p1 === 'n') return '\n'
+    if (p1 === 'r') return '\r'
+    if (p1 === 't') return '\t'
+    if (p1 === 'b') return '\b'
+    if (p1 === 'f') return '\f'
+    return p1
+  })
+}
+
+function safeEval (code: string): string {
+  const parsedString = parseSafeStringLiteral(code)
+  if (parsedString !== null) {
+    return parsedString
+  }
+
+  if (/^-?\d+(\.\d+)?$/.test(code)) {
+    return code
+  }
+
+  if (code === 'true' || code === 'false' || code === 'null' || code === 'undefined') {
+    return code
+  }
+
+  throw new Error('Unsafe code execution blocked')
+}
+
 function favicon () {
   return utils.extractFilename(config.get('application.favicon'))
 }
@@ -58,12 +106,12 @@ export function getUserProfile () {
         if (!code) {
           throw new Error('Username is null')
         }
-        username = eval(code) // eslint-disable-line no-eval
+        username = safeEval(code)
       } catch (err) {
-        username = '\\' + username
+        username = '\\\\' + username
       }
     } else {
-      username = '\\' + username
+      username = '\\\\' + username
     }
 
     const themeKey = config.get<string>('application.theme') as keyof typeof themes
